@@ -96,13 +96,17 @@ export default function MapView() {
 
     // ----- markers -----
     const poiNearStation = (lng: number, lat: number) => POIS.some((p) => p.cats.includes('station') && haversine(p.track ?? p.coord, [lng, lat]) < 400);
+    const stationMarkers: { id: string; marker: maplibregl.Marker }[] = [];
+    const poiMarkers: { id: string; marker: maplibregl.Marker }[] = [];
     for (const st of STATIONS) {
       if (st.ret || st.id === 'landwasser-v' || poiNearStation(st.lng, st.lat)) continue;
       const el = document.createElement('div');
       el.className = `st-m ${st.stop ? 'stop' : st.major ? 'major' : 'minor'}`;
       el.innerHTML = '<i></i><span></span>';
       el.querySelector('span')!.textContent = st.name;
-      markers.push(new maplibregl.Marker({ element: el }).setLngLat([st.lng, st.lat]).addTo(map));
+      const marker = new maplibregl.Marker({ element: el }).setLngLat([st.lng, st.lat]).addTo(map);
+      markers.push(marker);
+      stationMarkers.push({ id: st.id, marker });
     }
     for (const p of POIS) {
       const el = document.createElement('button');
@@ -117,7 +121,9 @@ export default function MapView() {
         useStore.getState().openPoi(p.id);
       });
       poiEls.set(p.id, el);
-      markers.push(new maplibregl.Marker({ element: el }).setLngLat(p.coord).addTo(map));
+      const marker = new maplibregl.Marker({ element: el }).setLngLat(p.coord).addTo(map);
+      markers.push(marker);
+      if (p.cats.includes('station')) poiMarkers.push({ id: p.id, marker });
     }
     const mk = (cls: string) => {
       const el = document.createElement('div');
@@ -183,7 +189,22 @@ export default function MapView() {
       const dir = useStore.getState().dir;
       map.setPaintProperty('route', 'line-gradient', ['step', ['line-progress'], dir === 1 ? c.done : '#D5001C', f, dir === 1 ? '#D5001C' : c.done]);
     };
+    // With the real track loaded, station markers sit on the rails at their located chainage.
+    const snapMarkers = () => {
+      const route = rt.route;
+      if (route.source !== 'osm') return;
+      for (const { id, marker } of stationMarkers) {
+        const s = route.stations.find((x) => x.id === id && !x.ret);
+        if (s) marker.setLngLat(route.at(s.rkm).pos);
+      }
+      for (const { id, marker } of poiMarkers) {
+        const p = POIS.find((x) => x.id === id)!;
+        const pos = route.at(rt.poiKm[id] ?? 0).pos;
+        if (haversine(pos, p.track ?? p.coord) < 600) marker.setLngLat(pos);
+      }
+    };
     const setRouteData = () => {
+      snapMarkers();
       (map.getSource('route') as GeoJSONSource | undefined)?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: rt.route.coords } });
       (map.getSource('tunnels') as GeoJSONSource | undefined)?.setData(spanData(rt.route, 'tunnel'));
       (map.getSource('bridges') as GeoJSONSource | undefined)?.setData(spanData(rt.route, 'bridge'));

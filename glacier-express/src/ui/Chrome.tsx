@@ -38,6 +38,7 @@ export function StatusPill() {
   if (snap.tunnel != null) detail = snap.tunnel ? `${t('inTunnel')}: ${snap.tunnel}` : t('inTunnel');
   else if (mode === 'live' && snap.live === 'offroute' && snap.offDist != null) detail = fmt.dist(snap.offDist / 1000);
   else if (mode === 'live' && snap.live === 'estimated' && snap.confirmedAgo != null) detail = t('lastConfirmed', { t: fmt.ago(snap.confirmedAgo) });
+  else if (mode === 'live' && snap.live === 'confirmed' && snap.confirmedAgo != null && snap.confirmedAgo >= 5) detail = t('updatedAgo', { t: fmt.ago(snap.confirmedAgo) });
   else if (snap.nextStation) detail = `${t('next')}: ${snap.nextStation.name} · ${fmt.dur(snap.nextStation.min)}`;
   return (
     <div className="pointer-events-none absolute left-0 top-0 z-20 flex flex-col items-start gap-2 p-3 wide:left-[412px]" style={{ paddingTop: 'calc(12px + var(--sat))', paddingLeft: 'calc(12px + var(--sal))' }}>

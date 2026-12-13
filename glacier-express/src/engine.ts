@@ -4,7 +4,7 @@ import { LANGS, loc, tr } from './i18n';
 import { clamp, type LngLat } from './lib/geo';
 import { Matcher, type Fix } from './lib/matcher';
 import { fetchOsmRoute, type OsmRoute } from './lib/osm';
-import { bundledRoute, remapKm, Route } from './lib/route';
+import { bundledRoute, remapKm, Route, type Span } from './lib/route';
 import { useStore, type Filter, type LiveStatus, type Snap } from './store';
 
 /**
@@ -189,7 +189,8 @@ function tickLive(now: number, dt: number, dir: 1 | -1) {
     return;
   }
   const age = now - live.lastConfirmedT;
-  if (live.status === 'confirmed' && age > 6000) setLive('estimated');
+  // iPhones often go several seconds between fixes on a moving train; only call it an estimate after 20 s.
+  if (live.status === 'confirmed' && age > 20000) setLive('estimated');
   if (live.status === 'estimated' && age > 20 * 60000) setLive('lost');
   let target = live.baseKm;
   if (live.status === 'confirmed') target += (dir * live.speed * Math.min(age, 3000)) / 3.6e6;
@@ -217,9 +218,26 @@ function applyRoute(route: Route) {
 
 const ROUTE_KEY = 'osm-route-v2';
 
-/** Loads the exact OpenStreetMap track: from the on-device cache, or from the network. */
+/**
+ * Loads the exact OpenStreetMap track. First choice is track.json, built from OpenStreetMap
+ * when the app is deployed (and cached for offline use); then the on-device copy of an earlier
+ * download; then a live download from the Overpass API.
+ */
 export async function loadRoute(force = false) {
   const st = useStore.getState();
+  try {
+    const res = await fetch('./track.json', { cache: force ? 'reload' : 'default' });
+    if (res.ok) {
+      const t = (await res.json()) as { coords: LngLat[]; spans: Span[] };
+      if (t.coords?.length > 500) {
+        applyRoute(Route.fromGeometry(t.coords, t.spans ?? []));
+        st.set({ routeState: 'osm', routeError: null });
+        return;
+      }
+    }
+  } catch {
+    /* not deployed with a track file, or offline without a cached copy */
+  }
   if (!force) {
     try {
       const cached = (await idbGet(ROUTE_KEY)) as OsmRoute | undefined;
@@ -237,7 +255,7 @@ export async function loadRoute(force = false) {
     const r = await fetchOsmRoute();
     applyRoute(Route.fromGeometry(r.coords, r.spans));
     idbSet(ROUTE_KEY, r).catch(() => {});
-    st.set({ routeState: 'osm' });
+    st.set({ routeState: 'osm', routeError: null });
   } catch (e) {
     st.set({ routeState: rt.route.source === 'osm' ? 'osm' : 'failed', routeError: e instanceof Error ? e.message : String(e) });
   }

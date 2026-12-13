@@ -169,6 +169,7 @@ const S = {
   offlineFailed: ['Could not save the map tiles. Check your connection and try again.', 'Die Kartenkacheln konnten nicht gespeichert werden. Verbindung prüfen und erneut versuchen.', 'Impossible d’enregistrer les tuiles. Vérifiez la connexion et réessayez.', 'De kaarttegels konden niet worden opgeslagen. Controleer de verbinding en probeer opnieuw.'],
   heading: ['Heading', 'Kurs', 'Cap', 'Koers'],
   audioOn: ['Audio guide on.', 'Audioguide eingeschaltet.', 'Audioguide activé.', 'Audiogids ingeschakeld.'],
+  updatedAgo: ['Updated {t} ago', 'Aktualisiert vor {t}', 'Mis à jour il y a {t}', '{t} geleden bijgewerkt'],
   here: ['here', 'hier', 'ici', 'hier'],
   ahead: ['ahead', 'voraus', 'devant', 'verderop'],
   reversal: ['Train reverses at Chur: left and right swap.', 'Der Zug wendet in Chur: links und rechts tauschen.', 'Le train rebrousse à Coire : gauche et droite s’inversent.', 'De trein keert in Chur: links en rechts wisselen.'],

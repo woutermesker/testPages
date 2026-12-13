@@ -3,3 +3,7 @@ dist
 *.log
 .env
 .env.local
+# Generated on deploy by scripts/build-track.ts
+public/track.json
+public/track.json.gz
+osm-raw.json
