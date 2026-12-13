@@ -4,7 +4,7 @@ import type { Lang } from './data/pois';
 import { detectLang } from './i18n';
 
 export type MapMode = 'standard' | 'topo' | 'satellite' | 'terrain';
-export type CameraMode = 'free' | 'heli' | 'follow' | 'cab' | 'window' | 'top' | 'fly';
+export type CameraMode = 'free' | 'orbit' | 'heli' | 'follow' | 'cab' | 'window' | 'top' | 'fly';
 export type Filter = 'all' | 'scenic' | 'photo' | 'engineering' | 'station' | 'fav';
 export type LiveStatus = 'off' | 'requesting' | 'confirmed' | 'estimated' | 'lost' | 'poor' | 'offroute' | 'denied' | 'unsupported';
 export type Tab = 'journey' | 'highlights' | 'explore' | 'settings';
@@ -64,6 +64,7 @@ export interface State {
   toast: string | null;
   panel: 'layers' | 'camera' | null;
   routeState: 'bundled' | 'loading' | 'osm' | 'failed';
+  routeError: string | null;
   tilesDown: boolean;
   snap: Snap;
   set: (p: Partial<State>) => void;
@@ -127,6 +128,7 @@ export const useStore = create<State>()(
       toast: null,
       panel: null,
       routeState: 'bundled',
+      routeError: null,
       tilesDown: false,
       snap: emptySnap,
       set: (p) => set(p),

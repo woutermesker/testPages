@@ -135,6 +135,27 @@ describe('OpenStreetMap routing', () => {
     expect(haversine(built.at(churKm).pos, [9.529, 46.853])).toBeLessThan(150);
     expect(remapKm(route, built, 100)).toBeGreaterThan(80);
   });
+  const st = (id: string) => stations.find((x) => x.id === id)!;
+  const straight = (id: number, from: string, to: string, tags: Record<string, string>): OsmWay => ({ type: 'way', id, tags, geometry: [st(from), st(to)].map((p) => ({ lat: p.lat, lon: p.lng })) });
+  const mid = (a: string, b: string): LngLat => [(st(a).lng + st(b).lng) / 2, (st(a).lat + st(b).lat) / 2];
+  const build = (extra: OsmWay[], base = ways) => {
+    const r = routeFromOsm([...base, ...extra], waypoints());
+    return Route.fromGeometry(r.coords, r.spans);
+  };
+  // Some main-line ways lose their gauge tag, as happens in real data.
+  const untagged = ways.map((w, i) => (i % 5 === 0 && !w.tags?.name ? { ...w, tags: { railway: 'narrow_gauge' } } : w));
+  const relation: OsmWay = { type: 'relation', id: 1, tags: { route: 'train', name: 'Glacier Express' }, members: ways.filter((w) => !w.tags?.name).map((w) => ({ type: 'way', ref: w.id })) };
+
+  it('avoids a shorter standard-gauge line beside the route, even with untagged gauge', () => {
+    expect(build([straight(900001, 'visp', 'brig', { railway: 'rail', gauge: '1435' })], untagged).distanceTo(mid('visp', 'brig'))).toBeGreaterThan(40);
+    // Control: the same decoy in metre gauge is taken, so the check above is meaningful.
+    expect(build([straight(900001, 'visp', 'brig', { railway: 'rail', gauge: '1000' })], untagged).distanceTo(mid('visp', 'brig'))).toBeLessThan(5);
+  });
+  it('prefers members of the Glacier Express route relation', () => {
+    const shortcut = straight(900002, 'ilanz', 'reichenau', { railway: 'narrow_gauge', gauge: '1000' });
+    expect(build([shortcut, relation]).distanceTo(mid('ilanz', 'reichenau'))).toBeGreaterThan(40);
+    expect(build([shortcut]).distanceTo(mid('ilanz', 'reichenau'))).toBeLessThan(5);
+  });
   it('rejects a broken network', () => {
     expect(() => routeFromOsm(ways.filter((w) => w.id % 7 !== 0), waypoints())).toThrow();
   });

@@ -14,7 +14,11 @@ import { applyMode, baseStyle, watchTiles } from './styles';
 export const mapApi = {
   fitRoute: () => {},
   flyTo: (_p: LngLat, _zoom?: number) => {},
+  orient: (_o: 'north' | 'travel') => {},
 };
+
+/** Cameras that steer the map themselves. 'free' and 'orbit' leave zoom, rotation and tilt to the user. */
+const isTracking = (c: CameraMode) => c !== 'free' && c !== 'orbit';
 
 const FLY_SEQUENCE: CameraMode[] = ['heli', 'follow', 'window', 'cab', 'top'];
 const FOV = 0.6435011087932844;
@@ -241,9 +245,73 @@ export default function MapView() {
 
     // ----- camera -----
     const cam = { lng: 8.8, lat: 46.52, zoom: 7.3, pitch: 0, bearing: 0, active: false };
-    map.on('movestart', (e) => {
-      if ((e as unknown as { originalEvent?: unknown }).originalEvent && useStore.getState().camera !== 'free') useStore.getState().setCamera('free');
-    });
+    // User input decides what happens to a train-following camera: a one-finger pan leaves the
+    // train ('free'); zooming, pinching or rotating keeps it centred ('orbit'). Raw input is used
+    // because the per-frame camera update cancels MapLibre's own gesture handling.
+    let switchedByGesture = false;
+    const switchCamera = (c: CameraMode) => {
+      switchedByGesture = true;
+      useStore.getState().setCamera(c);
+      switchedByGesture = false;
+    };
+    const canvasBox = map.getCanvasContainer();
+    const pointers = new Map<number, { x: number; y: number }>();
+    let orbitDrag: { x: number; y: number; bearing: number; pitch: number } | null = null;
+    let manualPan: { x: number; y: number } | null = null; // finishes a pan that began under a tracking camera
+    const onPointerDown = (e: PointerEvent) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const c = useStore.getState().camera;
+      if (isTracking(c) && (pointers.size >= 2 || e.button === 2)) switchCamera('orbit');
+      orbitDrag = useStore.getState().camera === 'orbit' && pointers.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, bearing: map.getBearing(), pitch: map.getPitch() } : null;
+      manualPan = null;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const start = pointers.get(e.pointerId);
+      if (!start) return;
+      if (pointers.size === 1 && isTracking(useStore.getState().camera) && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) {
+        switchCamera('free');
+        manualPan = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (manualPan && pointers.size === 1) {
+        map.panBy([manualPan.x - e.clientX, manualPan.y - e.clientY], { duration: 0 });
+        manualPan = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (!orbitDrag || pointers.size !== 1) return;
+      map.jumpTo({ bearing: orbitDrag.bearing - (e.clientX - orbitDrag.x) * 0.4, pitch: Math.max(0, Math.min(80, orbitDrag.pitch - (e.clientY - orbitDrag.y) * 0.3)) });
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      orbitDrag = null;
+      manualPan = null;
+    };
+    const onWheel = () => {
+      if (isTracking(useStore.getState().camera)) switchCamera('orbit');
+    };
+    canvasBox.addEventListener('pointerdown', onPointerDown, true);
+    canvasBox.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    canvasBox.addEventListener('dblclick', onWheel, true);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    const setOrbitHandlers = (orbit: boolean) => {
+      container.classList.toggle('orbit', orbit);
+      if (orbit) {
+        map.dragPan.disable();
+        map.scrollZoom.enable({ around: 'center' });
+        map.touchZoomRotate.enable({ around: 'center' });
+      } else {
+        map.dragPan.enable();
+        map.scrollZoom.enable();
+        map.touchZoomRotate.enable();
+      }
+    };
+    mapApi.orient = (o) => {
+      const c = useStore.getState().camera;
+      if (isTracking(c)) return; // tracking cameras apply the orientation themselves
+      map.easeTo({ bearing: o === 'north' ? 0 : rt.heading, duration: 700 });
+    };
     const cameraTarget = (mode: CameraMode, s: State, now: number) => {
       const h = rt.heading;
       const pos = rt.pos;
@@ -316,7 +384,19 @@ export default function MapView() {
         lastGradient = now;
         setGradient();
       }
-      if (s.camera !== 'free') {
+      const camMode = useStore.getState().camera;
+      if (camMode === 'orbit') {
+        cam.active = false;
+        // Keep the train in the centre unless the user or an animation is moving the map.
+        if (!map.isMoving() && pointers.size === 0) {
+          const c = map.getCenter();
+          const d = haversine([c.lng, c.lat], rt.pos);
+          if (d > 0.5) {
+            const k = 1 - Math.exp(-dt * 7);
+            map.jumpTo({ center: d > 20000 ? rt.pos : [lerp(c.lng, rt.pos[0], k), lerp(c.lat, rt.pos[1], k)] });
+          }
+        }
+      } else if (camMode !== 'free') {
         if (!cam.active) {
           const c = map.getCenter();
           Object.assign(cam, { lng: c.lng, lat: c.lat, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), active: true });
@@ -364,6 +444,11 @@ export default function MapView() {
       if (s.sheet !== prev.sheet || s.immersive !== prev.immersive) map.easeTo({ padding: padding(s), duration: 350 });
       if (s.dir !== prev.dir) setGradient();
       if (s.realScale !== prev.realScale) map.triggerRepaint();
+      if (s.camera !== prev.camera) {
+        setOrbitHandlers(s.camera === 'orbit');
+        // Chosen from the menu: bring the train into a close, tilted view first.
+        if (s.camera === 'orbit' && !switchedByGesture) map.easeTo({ center: rt.pos, zoom: Math.max(map.getZoom(), 15), pitch: Math.max(map.getPitch(), 50), duration: 900 });
+      }
       syncUi(s, prev);
     });
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -377,6 +462,12 @@ export default function MapView() {
       disposed = true;
       cancelAnimationFrame(raf);
       unsub();
+      canvasBox.removeEventListener('pointerdown', onPointerDown, true);
+      canvasBox.removeEventListener('wheel', onWheel, true);
+      canvasBox.removeEventListener('dblclick', onWheel, true);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       mq.removeEventListener('change', onScheme);
       window.removeEventListener('resize', onResize);
       markers.forEach((m) => m.remove());

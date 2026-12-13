@@ -215,7 +215,7 @@ function applyRoute(route: Route) {
   publish(true);
 }
 
-const ROUTE_KEY = 'osm-route-v1';
+const ROUTE_KEY = 'osm-route-v2';
 
 /** Loads the exact OpenStreetMap track: from the on-device cache, or from the network. */
 export async function loadRoute(force = false) {
@@ -238,8 +238,8 @@ export async function loadRoute(force = false) {
     applyRoute(Route.fromGeometry(r.coords, r.spans));
     idbSet(ROUTE_KEY, r).catch(() => {});
     st.set({ routeState: 'osm' });
-  } catch {
-    st.set({ routeState: rt.route.source === 'osm' ? 'osm' : 'failed' });
+  } catch (e) {
+    st.set({ routeState: rt.route.source === 'osm' ? 'osm' : 'failed', routeError: e instanceof Error ? e.message : String(e) });
   }
 }
 

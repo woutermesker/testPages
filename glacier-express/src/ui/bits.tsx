@@ -25,11 +25,34 @@ export function Segmented<T extends string | number>({ options, value, onChange,
   );
 }
 
-export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className="relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-200" style={{ background: on ? '#34c759' : 'var(--fill-strong)' }}>
-      <motion.span animate={{ x: on ? 22 : 2 }} transition={spring} className="absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white" style={{ boxShadow: '0 2px 5px rgba(0,0,0,.25)' }} />
-    </button>
+    <motion.button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      whileTap={disabled ? undefined : { scale: 0.94 }}
+      onClick={() => onChange(!on)}
+      className="relative block h-[31px] w-[51px] shrink-0 rounded-full p-0 transition-colors duration-200 disabled:opacity-40"
+      style={{ background: on ? '#34c759' : 'var(--fill-strong)' }}
+    >
+      <motion.span initial={false} animate={{ x: on ? 20 : 0 }} transition={spring} className="absolute left-[2px] top-[2px] block h-[27px] w-[27px] rounded-full bg-white" style={{ boxShadow: '0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.16)' }} />
+    </motion.button>
+  );
+}
+
+/** A labelled switch row: tapping the label flips the switch as well. */
+export function ToggleRow({ title, note, on, onChange, disabled }: { title: string; note?: string; on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <button type="button" disabled={disabled} onClick={() => onChange(!on)} className={`min-w-0 flex-1 text-left ${disabled ? 'opacity-50' : ''}`}>
+        <div className="text-[15px] font-medium">{title}</div>
+        {note && <div className="t2 mt-0.5 text-[12px] leading-snug">{note}</div>}
+      </button>
+      <Toggle on={on} onChange={onChange} label={title} disabled={disabled} />
+    </div>
   );
 }
 

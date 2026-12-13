@@ -2,11 +2,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Box, Check, Compass, Layers, LocateFixed, Map as MapIcon, Maximize2, Minimize2, Mountain, Navigation, Route as RouteIcon, Satellite, Video, X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { POIS } from '../data/pois';
-import { sideFor } from '../engine';
+import { loadRoute, sideFor } from '../engine';
 import { loc, type Key } from '../i18n';
 import { mapApi } from '../map/MapView';
 import { useStore, type CameraMode, type LiveStatus, type MapMode } from '../store';
-import { Segmented, Toggle, spring, useT } from './bits';
+import { Segmented, ToggleRow, spring, useT } from './bits';
 
 const LIVE_LABEL: Record<LiveStatus, Key> = {
   off: 'simulation',
@@ -50,6 +50,12 @@ export function StatusPill() {
       </div>
       {tilesDown && <div className="glass t2 rounded-xl px-3 py-1.5 text-[12px]">{t('tilesDown')}</div>}
       {routeState === 'loading' && <div className="glass t2 max-w-[72vw] rounded-xl px-3 py-1.5 text-[12px]">{t('trackLoading')}</div>}
+      {routeState === 'failed' && (
+        <button onClick={() => loadRoute(true)} className="glass press pointer-events-auto flex max-w-[72vw] items-center gap-2 rounded-xl px-3 py-1.5 text-left text-[12px]" data-testid="track-retry">
+          <span className="t2">{t('trackApprox')}</span>
+          <span className="accent font-semibold">{t('retry')}</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -104,7 +110,7 @@ export function Controls() {
           <RoundButton label={t('camera')} active={panel === 'camera'} onClick={() => set({ panel: panel === 'camera' ? null : 'camera' })}>
             <Video size={20} />
           </RoundButton>
-          <RoundButton label={orientation === 'north' ? t('northUp') : t('travelUp')} onClick={() => set({ orientation: orientation === 'north' ? 'travel' : 'north' })}>
+          <RoundButton label={orientation === 'north' ? t('northUp') : t('travelUp')} onClick={() => { const next = orientation === 'north' ? 'travel' : 'north'; set({ orientation: next }); mapApi.orient(next); }}>
             {orientation === 'north' ? <Compass size={20} /> : <Navigation size={19} />}
           </RoundButton>
           <RoundButton label={t('wholeRoute')} onClick={() => mapApi.fitRoute()}>
@@ -141,6 +147,7 @@ const CAMERAS: { id: CameraMode; key: Key }[] = [
   { id: 'window', key: 'camWindow' },
   { id: 'top', key: 'camTop' },
   { id: 'free', key: 'camFree' },
+  { id: 'orbit', key: 'camOrbit' },
   { id: 'fly', key: 'camFly' },
 ];
 
@@ -172,21 +179,17 @@ export function Panels() {
                   ))}
                 </div>
                 <div className="mt-3 space-y-3 px-1">
-                  <div className="flex items-center justify-between text-[14px] font-medium">
-                    {t('labels')}
-                    <Toggle on={s.labels} onChange={(v) => s.set({ labels: v })} label={t('labels')} />
-                  </div>
-                  <div className="flex items-center justify-between text-[14px] font-medium">
-                    {t('railInfra')}
-                    <Toggle on={s.rail} onChange={(v) => s.set({ rail: v })} label={t('railInfra')} />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between text-[14px] font-medium">
-                      {t('exaggeration')}
-                      <span className="t2 text-[13px]">{s.exaggeration.toFixed(1)}×</span>
+                  <ToggleRow title={t('labels')} note={s.mapMode === 'topo' ? t('labelsBuiltIn') : undefined} on={s.mapMode === 'topo' ? true : s.labels} disabled={s.mapMode === 'topo'} onChange={(v) => s.set({ labels: v })} />
+                  <ToggleRow title={t('railInfra')} on={s.rail} onChange={(v) => s.set({ rail: v })} />
+                  {s.mapMode === 'terrain' && (
+                    <div>
+                      <div className="flex items-center justify-between text-[15px] font-medium">
+                        {t('exaggeration')}
+                        <span className="t2 text-[13px] tabular-nums">{s.exaggeration.toFixed(1)}×</span>
+                      </div>
+                      <input type="range" aria-label={t('exaggeration')} min={1} max={2.5} step={0.1} value={s.exaggeration} style={{ ['--p' as string]: `${((s.exaggeration - 1) / 1.5) * 100}%` }} onChange={(e) => s.set({ exaggeration: Number(e.target.value) })} />
                     </div>
-                    <input type="range" aria-label={t('exaggeration')} min={1} max={2.5} step={0.1} value={s.exaggeration} style={{ ['--p' as string]: `${((s.exaggeration - 1) / 1.5) * 100}%` }} onChange={(e) => s.set({ exaggeration: Number(e.target.value), ...(s.mapMode === 'terrain' ? {} : { mapMode: 'terrain' as MapMode }) })} />
-                  </div>
+                  )}
                   <div>
                     <div className="mb-1.5 text-[14px] font-medium">{t('trainScale')}</div>
                     <Segmented small options={[{ id: 'e', label: t('enhanced') }, { id: 'r', label: t('realistic') }]} value={s.realScale ? 'r' : 'e'} onChange={(v) => s.set({ realScale: v === 'r' })} />
@@ -197,9 +200,12 @@ export function Panels() {
               <>
                 <div className="space-y-0.5">
                   {CAMERAS.map((c) => (
-                    <button key={c.id} onClick={() => s.setCamera(c.id)} className="press flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[15px] font-medium" style={s.camera === c.id ? { background: 'var(--fill)' } : undefined}>
-                      {t(c.key)}
-                      {s.camera === c.id && <Check size={18} className="accent" />}
+                    <button key={c.id} onClick={() => s.setCamera(c.id)} className="press flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium" style={s.camera === c.id ? { background: 'var(--fill)' } : undefined}>
+                      <span>
+                        {t(c.key)}
+                        {c.id === 'orbit' && s.camera === 'orbit' && <span className="t2 mt-0.5 block text-[12px] font-normal leading-snug">{t('orbitHint')}</span>}
+                      </span>
+                      {s.camera === c.id && <Check size={18} className="accent shrink-0" />}
                     </button>
                   ))}
                 </div>

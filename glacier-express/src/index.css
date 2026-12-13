@@ -158,6 +158,13 @@ input {
   bottom: 8px;
 }
 
+/* Orbit camera: one-finger drags go to the app, not the browser */
+.map-root.orbit .maplibregl-canvas-container,
+.map-root.orbit .maplibregl-canvas {
+  touch-action: none !important;
+  cursor: grab;
+}
+
 /* Map markers */
 .st-m,
 .poi-m {

@@ -5,7 +5,7 @@ import { LANGS } from '../i18n';
 import { downloadOffline } from '../lib/offline';
 import { ATTRIBUTION } from '../map/styles';
 import { useStore } from '../store';
-import { Row, Section, Segmented, Toggle, useT } from './bits';
+import { Row, Section, Segmented, ToggleRow, useT } from './bits';
 
 interface InstallEvent extends Event {
   prompt: () => Promise<void>;
@@ -60,15 +60,15 @@ export default function Settings() {
         </div>
       </Section>
       <Section>
-        <Row title={t('audio')} note={t('audioNote')}>
-          <Toggle on={s.audio} onChange={(v) => { s.set({ audio: v }); if (v) speak(t('audioOn'), s.lang); else stopSpeaking(); }} label={t('audio')} />
-        </Row>
-        <Row title={t('notifications')} note={notifyBlocked ? t('notifyBlocked') : t('notifyNote')}>
-          <Toggle on={s.notify} onChange={toggleNotify} label={t('notifications')} />
-        </Row>
-        <Row title={t('battery')} note={t('batteryNote')}>
-          <Toggle on={s.battery} onChange={(v) => s.set({ battery: v })} label={t('battery')} />
-        </Row>
+        <div className="hair border-b py-3 last:border-b-0">
+          <ToggleRow title={t('audio')} note={t('audioNote')} on={s.audio} onChange={(v) => { s.set({ audio: v }); if (v) speak(t('audioOn'), s.lang); else stopSpeaking(); }} />
+        </div>
+        <div className="hair border-b py-3 last:border-b-0">
+          <ToggleRow title={t('notifications')} note={notifyBlocked ? t('notifyBlocked') : t('notifyNote')} on={s.notify} onChange={toggleNotify} />
+        </div>
+        <div className="hair border-b py-3 last:border-b-0">
+          <ToggleRow title={t('battery')} note={t('batteryNote')} on={s.battery} onChange={(v) => s.set({ battery: v })} />
+        </div>
       </Section>
       <Section>
         <Row title={t('offline')} note={offline.state === 'busy' ? t('saving', { p: offline.p }) : offline.state === 'done' ? t('saved', { n: offline.n }) : offline.state === 'error' ? t('caches' in window ? 'offlineFailed' : 'offlineNeedsSw') : t('offlineNote')}>
@@ -86,7 +86,7 @@ export default function Settings() {
         </Row>
       </Section>
       <Section title={t('track')}>
-        <Row title="OpenStreetMap" note={s.routeState === 'osm' ? t('trackOsm', { km: rt.route.total.toFixed(1) }) : s.routeState === 'loading' ? t('trackLoading') : s.routeState === 'failed' ? t('trackFailed') : t('trackBundled')}>
+        <Row title="OpenStreetMap" note={s.routeState === 'osm' ? t('trackOsm', { km: rt.route.total.toFixed(1) }) : s.routeState === 'loading' ? t('trackLoading') : s.routeState === 'failed' ? `${t('trackFailed')}${s.routeError ? ` (${s.routeError})` : ''}` : t('trackBundled')}>
           <button data-testid="reload-track" disabled={s.routeState === 'loading'} onClick={() => loadRoute(true)} className="press shrink-0 rounded-full px-3.5 py-2 text-[13px] font-semibold disabled:opacity-50" style={{ background: 'var(--fill-strong)' }}>
             {t('reload')}
           </button>

@@ -10,15 +10,21 @@ It is an independent project and is not affiliated with Glacier Express AG.
   national map), Satellite (swisstopo SWISSIMAGE) and 3D terrain (imagery draped over Terrarium
   elevation tiles, adjustable exaggeration). Labels and an OpenRailwayMap infrastructure overlay can
   be toggled. Every basemap has a fallback provider that is swapped in if its tiles fail.
-- **Track geometry**: on first launch the app downloads the metre-gauge network along the route from
-  OpenStreetMap (Overpass API), finds the Glacier Express path by shortest-path routing between the
-  main stations, including the out-and-back to Chur, and caches it in IndexedDB. Tunnels and bridges
+- **Track geometry**: on first launch the app downloads the railways along the route from
+  OpenStreetMap (Overpass API) together with the Glacier Express route relation, finds the path by
+  shortest-path routing between the main stations (preferring relation members, avoiding standard
+  gauge and the Furka steam line, including the out-and-back to Chur), and caches it in IndexedDB. Tunnels and bridges
   come from the OpenStreetMap tags. Until that succeeds, a built-in approximate track through the
-  station coordinates is used and labelled as approximate in Settings.
-- **3D train** (Three.js inside the MapLibre WebGL context): a procedural red locomotive and six
-  panoramic carriages, each placed on the track on its own so the train bends through curves.
-  Enlarged scale by default, realistic scale on request. Seven cameras: helicopter, follow, driver's
-  view, window view, top down, free and a cinematic flyover.
+  station coordinates is used, shown as "Approximate track" with a Retry button on the map.
+- **3D train** (Three.js inside the MapLibre WebGL context): a procedural four-axle electric
+  locomotive and six panoramic coaches built to the published coach dimensions (18.5 m over buffers,
+  12.83 m between bogie pivots, 2.68 m wide, 3.695 m high), with glazing into the roof, door bays,
+  gangways, pantographs and swivelling bogies. Each car rests on its two bogie pivots on the track,
+  and a 3D track (ballast, sleepers, rails) is drawn under the train in close views. Lettering and
+  brand artwork are left off. Enlarged scale by default, realistic scale on request.
+- **Cameras**: helicopter, follow, driver's view, window view, top down, free, free aimed at the
+  train (drag to circle it, pinch or scroll to zoom) and a cinematic flyover. In a following camera,
+  a pan switches to free and a zoom or pinch switches to the aimed-at-train camera.
 - **Live GPS**: browser Geolocation, map-matched to the track with progress, direction and heading,
   so the double pass between Reichenau and Chur and the reversal at Chur resolve correctly. Without a
   fresh fix the position is dead-reckoned, capped at the end of the current tunnel, and shown as
@@ -110,8 +116,8 @@ The build uses relative asset paths, so it runs from any sub-path.
 ## Known limits
 
 - The elevation profile interpolates between station altitudes; it does not sample a terrain model.
-- The train is procedural geometry rather than a GLB asset, and shadows are simple ground shadows.
-- Bridges are marked on the map but not modelled in 3D.
+- The train is procedural geometry rather than a GLB asset, and shadows are soft contact shadows.
+- Bridges are marked on the map but not modelled in 3D; the 3D track is hidden inside tunnels.
 - Window-side advice exists for a handful of highlights and comes from the operator's route notes or
   from traveller reports; the app says which.
 - History and engineering texts are in English; summaries and photo tips are translated.

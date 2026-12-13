@@ -11,6 +11,7 @@ export interface OsmWay {
   id: number;
   tags?: Record<string, string>;
   geometry?: { lat: number; lon: number }[];
+  members?: { type: string; ref: number; role?: string }[];
 }
 
 export interface OsmRoute {
@@ -25,15 +26,25 @@ const OVERPASS = [
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
-const EXCLUDE = /gornergrat|dampfbahn|bergstrecke|sch[oö]llenen|arosa|bernina/i;
+const EXCLUDE = /gornergrat|dampfbahn|bergstrecke|\bdfb\b|sch[oö]llenen|arosa|bernina|davos/i;
 
 export function waypoints(): { id: string; p: LngLat }[] {
   return STATIONS.filter((s) => s.major).map((s) => ({ id: s.id, p: [s.lng, s.lat] as LngLat }));
 }
 
-export function buildOverpassQuery(radius = 3000): string {
-  const line = STATIONS.map((s) => `${s.lat.toFixed(4)},${s.lng.toFixed(4)}`).join(',');
-  return `[out:json][timeout:90];way["railway"~"^(rail|narrow_gauge)$"]["gauge"~"1000"](around:${radius},${line});out geom;`;
+/**
+ * Railway ways near the line (any gauge tag, so untagged pieces do not leave gaps) plus the
+ * OpenStreetMap route relations for the Glacier Express, whose members are preferred when routing.
+ */
+export function buildOverpassQuery(radius = 2500): string {
+  const line = STATIONS.filter((s) => !s.ret).map((s) => `${s.lat.toFixed(4)},${s.lng.toFixed(4)}`).join(',');
+  return (
+    `[out:json][timeout:150];` +
+    `way["railway"~"^(rail|narrow_gauge)$"](around:${radius},${line})->.net;` +
+    `rel["route"~"^(train|railway)$"]["name"~"Glacier",i](46.0,7.6,46.9,9.95)->.gex;` +
+    `way(r.gex)["railway"~"^(rail|narrow_gauge)$"]->.gexw;` +
+    `(.net;.gexw;);out tags geom;.gex out body;`
+  );
 }
 
 class Heap {
@@ -83,6 +94,8 @@ interface Edge {
 /** Builds the route through the given waypoints. Throws when the network has gaps. */
 export function routeFromOsm(elements: OsmWay[], wps: { id: string; p: LngLat }[] = waypoints()): { coords: LngLat[]; spans: Span[] } {
   const ways = elements.filter((e) => e.type === 'way' && e.geometry && e.geometry.length > 1);
+  const onRoute = new Set<number>();
+  for (const r of elements) if (r.type === 'relation') for (const m of r.members ?? []) if (m.type === 'way') onRoute.add(m.ref);
   const nodeIndex = new Map<string, number>();
   const nodes: LngLat[] = [];
   const adj: Edge[][] = [];
@@ -94,8 +107,12 @@ export function routeFromOsm(elements: OsmWay[], wps: { id: string; p: LngLat }[
     const label = `${tags.name ?? ''} ${tags.operator ?? ''} ${tags.description ?? ''}`;
     const service = !!tags.service;
     let penalty = service ? (tags.service === 'crossover' ? 1.3 : 3) : 1;
-    if (tags.usage === 'tourism' || tags.railway === 'preserved') penalty *= 6;
+    const gauge = tags.gauge ?? '';
+    if (gauge && !/1000/.test(gauge)) penalty *= 12; // standard gauge beside the line
+    else if (!gauge) penalty *= 1.6;
+    if (tags.usage === 'tourism' || tags.railway === 'preserved' || tags['railway:preserved'] === 'yes') penalty *= 6;
     if (EXCLUDE.test(label)) penalty *= 8;
+    if (onRoute.has(w.id)) penalty *= 0.55;
     const tunnel = tags.tunnel && tags.tunnel !== 'no';
     const bridge = tags.bridge && tags.bridge !== 'no';
     meta.push({ kind: tunnel ? 1 : bridge ? 2 : 0, name: tunnel ? tags['tunnel:name'] ?? tags.name : bridge ? tags['bridge:name'] ?? tags.name : undefined });
@@ -110,7 +127,7 @@ export function routeFromOsm(elements: OsmWay[], wps: { id: string; p: LngLat }[
         adj.push([]);
         mainNode.push(false);
       }
-      if (!service && penalty === 1) mainNode[id] = true;
+      if (!service && penalty <= 1) mainNode[id] = true;
       if (prev >= 0 && prev !== id) {
         const d = haversine(nodes[prev], nodes[id]) * penalty;
         adj[prev].push({ to: id, w: d, way: wi });
@@ -211,6 +228,18 @@ export function routeFromOsm(elements: OsmWay[], wps: { id: string; p: LngLat }[
   }
   if (open) spans.push(open);
   if (km < 265 || km > 320) throw new Error(`Unexpected route length ${km.toFixed(1)} km`);
+  // Between Oberwald and Realp the train must use the 15.4 km Furka Base Tunnel, not the steam line over the pass.
+  const ow = wps.findIndex((w) => w.id === 'oberwald');
+  const re = wps.findIndex((w) => w.id === 'realp');
+  if (ow >= 0 && re > ow) {
+    const a = path.indexOf(snapped[ow]);
+    const b = path.indexOf(snapped[re]);
+    if (a >= 0 && b > a) {
+      let legKm = 0;
+      for (let i = a; i < b; i++) legKm += haversine(coords[i], coords[i + 1]) / 1000;
+      if (legKm > 19.5) throw new Error(`Furka section looks wrong (${legKm.toFixed(1)} km)`);
+    }
+  }
   return { coords, spans: spans.filter((s) => s.to - s.from > 0.02) };
 }
 
@@ -219,10 +248,10 @@ export async function fetchOsmRoute(): Promise<OsmRoute> {
   let lastError: unknown = new Error('Offline');
   for (const url of OVERPASS) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 75000);
+    const timer = setTimeout(() => ctrl.abort(), 110000);
     try {
       const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctrl.signal });
-      if (!res.ok) throw new Error('Overpass ' + res.status);
+      if (!res.ok) throw new Error(`Overpass ${new URL(url).hostname} answered ${res.status}`);
       const json = (await res.json()) as { elements: OsmWay[] };
       const built = routeFromOsm(json.elements);
       return { ...built, fetchedAt: Date.now() };
