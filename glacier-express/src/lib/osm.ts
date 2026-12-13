@@ -28,6 +28,39 @@ const OVERPASS = [
 
 const EXCLUDE = /gornergrat|dampfbahn|bergstrecke|\bdfb\b|sch[oö]llenen|arosa|bernina|davos/i;
 
+/** OpenStreetMap route relations of the Glacier Express (eastbound first). */
+export const GEX_RELATIONS = [14616807, 14616806];
+
+interface ApiElement {
+  type: string;
+  id: number;
+  lat?: number;
+  lon?: number;
+  nodes?: number[];
+  tags?: Record<string, string>;
+  members?: { type: string; ref: number; role?: string }[];
+}
+
+/** Converts the main OpenStreetMap API's relation/{id}/full.json into Overpass-style ways with geometry. */
+export function fromOsmApi(elements: ApiElement[]): OsmWay[] {
+  const nodes = new Map<number, { lat: number; lon: number }>();
+  for (const e of elements) if (e.type === 'node' && e.lat != null && e.lon != null) nodes.set(e.id, { lat: e.lat, lon: e.lon });
+  const out: OsmWay[] = [];
+  for (const e of elements) {
+    if (e.type === 'way' && e.nodes && /^(rail|narrow_gauge)$/.test(e.tags?.railway ?? '')) {
+      const geometry = e.nodes.map((id) => nodes.get(id)).filter((g): g is { lat: number; lon: number } => !!g);
+      if (geometry.length > 1) out.push({ type: 'way', id: e.id, tags: e.tags, geometry });
+    } else if (e.type === 'relation') out.push({ type: 'relation', id: e.id, tags: e.tags, members: e.members });
+  }
+  return out;
+}
+
+export async function fetchRelation(id: number, signal?: AbortSignal): Promise<OsmWay[]> {
+  const res = await fetch(`https://api.openstreetmap.org/api/0.6/relation/${id}/full.json`, { signal });
+  if (!res.ok) throw new Error(`OpenStreetMap API answered ${res.status}`);
+  return fromOsmApi(((await res.json()) as { elements: ApiElement[] }).elements);
+}
+
 export function waypoints(): { id: string; p: LngLat }[] {
   return STATIONS.filter((s) => s.major).map((s) => ({ id: s.id, p: [s.lng, s.lat] as LngLat }));
 }
@@ -244,8 +277,19 @@ export function routeFromOsm(elements: OsmWay[], wps: { id: string; p: LngLat }[
 }
 
 export async function fetchOsmRoute(): Promise<OsmRoute> {
-  const body = 'data=' + encodeURIComponent(buildOverpassQuery());
   let lastError: unknown = new Error('Offline');
+  for (const id of GEX_RELATIONS.slice(0, 1)) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      return { ...routeFromOsm(await fetchRelation(id, ctrl.signal)), fetchedAt: Date.now() };
+    } catch (e) {
+      lastError = e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const body = 'data=' + encodeURIComponent(buildOverpassQuery());
   for (const url of OVERPASS) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 110000);

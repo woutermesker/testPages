@@ -3,7 +3,7 @@ import { STATIONS } from '../src/data/stations';
 import { POIS } from '../src/data/pois';
 import { destination, haversine, type LngLat } from '../src/lib/geo';
 import { Matcher } from '../src/lib/matcher';
-import { routeFromOsm, waypoints, type OsmWay } from '../src/lib/osm';
+import { fromOsmApi, routeFromOsm, waypoints, type OsmWay } from '../src/lib/osm';
 import { bundledRoute, remapKm, Route } from '../src/lib/route';
 import { sunTimes } from '../src/lib/sun';
 
@@ -155,6 +155,27 @@ describe('OpenStreetMap routing', () => {
     const shortcut = straight(900002, 'ilanz', 'reichenau', { railway: 'narrow_gauge', gauge: '1000' });
     expect(build([shortcut, relation]).distanceTo(mid('ilanz', 'reichenau'))).toBeGreaterThan(40);
     expect(build([shortcut]).distanceTo(mid('ilanz', 'reichenau'))).toBeLessThan(5);
+  });
+  it('reads the main OpenStreetMap API format and routes on it', () => {
+    // Re-express the synthetic network as API JSON: nodes with ids, ways as node-id lists.
+    const api: { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string>; members?: { type: string; ref: number }[] }[] = [];
+    const ids = new Map<string, number>();
+    for (const w of ways) {
+      const nodes = w.geometry!.map((g) => {
+        const k = `${g.lat},${g.lon}`;
+        if (!ids.has(k)) {
+          ids.set(k, ids.size + 1);
+          api.push({ type: 'node', id: ids.size, lat: g.lat, lon: g.lon });
+        }
+        return ids.get(k)!;
+      });
+      api.push({ type: 'way', id: w.id, nodes, tags: w.tags });
+    }
+    api.push({ type: 'way', id: 999, nodes: [1, 2], tags: { public_transport: 'platform' } });
+    api.push({ type: 'relation', id: 14616807, tags: { route: 'train' }, members: ways.map((w) => ({ type: 'way', ref: w.id })) });
+    const els = fromOsmApi(api);
+    expect(els.filter((e) => e.type === 'way').length).toBe(ways.filter((w) => w.geometry!.length > 1).length);
+    expect(Route.fromGeometry(routeFromOsm(els).coords, []).total).toBeGreaterThan(265);
   });
   it('rejects a broken network', () => {
     expect(() => routeFromOsm(ways.filter((w) => w.id % 7 !== 0), waypoints())).toThrow();

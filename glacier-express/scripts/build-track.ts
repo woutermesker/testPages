@@ -4,15 +4,30 @@
 import fs from 'node:fs';
 import { STATIONS } from '../src/data/stations';
 import { haversine, type LngLat } from '../src/lib/geo';
-import { buildOverpassQuery, routeFromOsm, type OsmWay } from '../src/lib/osm';
+import { buildOverpassQuery, fetchRelation, GEX_RELATIONS, routeFromOsm, type OsmWay } from '../src/lib/osm';
 import { Route, type Span } from '../src/lib/route';
 
 const HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 
+/** The route relation from the main OpenStreetMap API, which is far less busy than Overpass. */
+async function fromApi(): Promise<OsmWay[] | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const els = await fetchRelation(GEX_RELATIONS[0]);
+      console.log(`OpenStreetMap API: relation ${GEX_RELATIONS[0]}, ${els.filter((e) => e.type === 'way').length} railway ways`);
+      return els;
+    } catch (e) {
+      console.log(`OpenStreetMap API: ${(e as Error).message}`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+  return null;
+}
+
 async function overpass(): Promise<OsmWay[]> {
   if (fs.existsSync('osm-raw.json')) return JSON.parse(fs.readFileSync('osm-raw.json', 'utf8')).elements;
   const body = 'data=' + encodeURIComponent(buildOverpassQuery());
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     for (const url of HOSTS) {
       try {
         const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'GlacierExpressExplorer/1.1 (github.com/woutermesker/testPages)' } });
@@ -69,10 +84,21 @@ function simplify(coords: LngLat[], tolerance: number): number[] {
 }
 
 async function main() {
-  const elements = await overpass();
-  const rels = elements.filter((e) => e.type === 'relation');
-  console.log(`route relations: ${rels.map((r) => `${r.id} "${r.tags?.name}" (${r.members?.length} members)`).join('; ') || 'none'}`);
-  const built = routeFromOsm(elements);
+  let built: ReturnType<typeof routeFromOsm> | null = null;
+  const api = await fromApi();
+  if (api) {
+    try {
+      built = routeFromOsm(api);
+    } catch (e) {
+      console.log(`Routing on the relation alone failed: ${(e as Error).message}; trying Overpass`);
+    }
+  }
+  if (!built) {
+    const elements = await overpass();
+    const rels = elements.filter((e) => e.type === 'relation');
+    console.log(`route relations: ${rels.map((r) => `${r.id} "${r.tags?.name}" (${r.members?.length} members)`).join('; ') || 'none'}`);
+    built = routeFromOsm(elements);
+  }
   const full = Route.fromGeometry(built.coords, built.spans);
   console.log(`routed: ${built.coords.length} points, ${full.total.toFixed(2)} km, ${built.spans.filter((s) => s.kind === 'tunnel').length} tunnels, ${built.spans.filter((s) => s.kind === 'bridge').length} bridges`);
 
