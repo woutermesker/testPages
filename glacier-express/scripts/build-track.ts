@@ -85,10 +85,12 @@ function simplify(coords: LngLat[], tolerance: number): number[] {
 
 async function main() {
   let built: ReturnType<typeof routeFromOsm> | null = null;
+  let fromRelation = false;
   const api = await fromApi();
   if (api) {
     try {
       built = routeFromOsm(api);
+      fromRelation = true;
     } catch (e) {
       console.log(`Routing on the relation alone failed: ${(e as Error).message}; trying Overpass`);
     }
@@ -138,7 +140,7 @@ async function main() {
   if (worst > 6) throw new Error(`Station chainage differs by up to ${worst.toFixed(1)} km; not writing the track`);
 
   const out = {
-    source: 'OpenStreetMap contributors (ODbL), via the Overpass API',
+    source: `OpenStreetMap contributors (ODbL), via ${fromRelation ? `route relation ${GEX_RELATIONS[0]} (OpenStreetMap API)` : 'the Overpass API'}`,
     built: new Date().toISOString(),
     km: +route.total.toFixed(3),
     coords: coords.map(([lng, lat]) => [+lng.toFixed(6), +lat.toFixed(6)]),
