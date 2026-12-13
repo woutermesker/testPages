@@ -6,7 +6,7 @@ It is an independent project and is not affiliated with Glacier Express AG.
 
 ## What works
 
-- **Maps** (MapLibre GL JS, no API keys): Standard (CARTO, light and dark), Topographic (swisstopo
+- **Maps** (MapLibre GL JS): Standard (CARTO, light and dark, optional free key), Topographic (swisstopo
   national map), Satellite (swisstopo SWISSIMAGE) and 3D terrain (imagery draped over Terrarium
   elevation tiles, adjustable exaggeration). Labels and an OpenRailwayMap infrastructure overlay can
   be toggled. Every basemap has a fallback provider that is swapped in if its tiles fail.
@@ -74,14 +74,22 @@ npm run build      # type-check and production build into dist/
 npm run preview    # serve the production build
 ```
 
-Requires Node 18 or newer. No environment variables or API keys.
+Requires Node 18 or newer.
+
+### CARTO key (optional, for the Standard map)
+
+CARTO basemaps need an API key. Copy `.env.example` to `.env.local` and set `VITE_CARTO_KEY`, or add
+`VITE_CARTO_KEY` as an environment variable in the Vercel project. The key is read at build time and
+is never committed. Without it the Standard map falls back to OpenStreetMap tiles; the other map
+modes need no key. Like any browser map key it is visible in the deployed JavaScript, so restrict it
+to your domain in the CARTO dashboard if that option is offered.
 
 ## Deployment
 
 - **Vercel**: import this repository, set *Root Directory* to `glacier-express`, keep the Vite preset
   (build `npm run build`, output `dist`). Vercel serves it over HTTPS, which geolocation and the
   service worker need.
-- **GitHub Pages**: the built site is committed in `/glacier`. With Pages set to deploy from the
+- **GitHub Pages**: a keyless build of the site is committed in `/glacier`. With Pages set to deploy from the
   `main` branch root it is served at `https://<user>.github.io/<repo>/glacier/`. After changing the
   source, rebuild and copy `glacier-express/dist/*` into `glacier/`.
 

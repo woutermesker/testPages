@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-const tileHosts = /^https:\/\/([a-d]\.basemaps\.cartocdn\.com|wmts\.geo\.admin\.ch|s3\.amazonaws\.com\/elevation-tiles-prod|[abc]\.tiles\.openrailwaymap\.org|tile\.openstreetmap\.org|[abc]\.tile\.opentopomap\.org|server\.arcgisonline\.com)\//;
+const tileHosts = /^https:\/\/((?:[a-d]\.|tiles\.)?basemaps\.cartocdn\.com|wmts\.geo\.admin\.ch|s3\.amazonaws\.com\/elevation-tiles-prod|[abc]\.tiles\.openrailwaymap\.org|tile\.openstreetmap\.org|[abc]\.tile\.opentopomap\.org|server\.arcgisonline\.com)\//;
 
 export default defineConfig({
   base: './',
